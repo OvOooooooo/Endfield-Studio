@@ -121,6 +121,7 @@ class TestGbEnricher(unittest.TestCase):
             repo_root = Path(__file__).resolve().parents[1]
             dist_dir = tmp_path / 'dist'
             dist_dir.mkdir()
+            (tmp_path / 'data').mkdir()
             (dist_dir / 'index.html').write_text('<!doctype html><html><head></head><body>ok</body></html>', encoding='utf-8')
             server, ctx = build_bridge_server(repo_root, tmp_path / 'data', dist_dir, port=0)
             t = threading.Thread(target=server.serve_forever, daemon=True)
@@ -144,6 +145,18 @@ class TestGbEnricher(unittest.TestCase):
                 with urllib.request.urlopen(req, timeout=5) as r:
                     rpc_res = json.loads(r.read().decode('utf-8'))
                     self.assertEqual(rpc_res['result']['downloaders'][0]['id'], 'browser')
+
+                # Verify HTTP 206 Range support required by EffLoader .effres mesh reads
+                sample_bin = tmp_path / 'data' / 'sample.effres'
+                sample_bin.parent.mkdir(parents=True, exist_ok=True)
+                sample_bin.write_bytes(b'EFF_AUTHOR_FILE3EFFMESH_PAYLOAD_1234')
+                range_req = urllib.request.Request(
+                    f'{base}/studiofs/data/sample.effres',
+                    headers={'Range': 'bytes=16-30'},
+                )
+                with urllib.request.urlopen(range_req, timeout=5) as rr:
+                    self.assertEqual(rr.status, 206)
+                    self.assertEqual(rr.read(), b'EFFMESH_PAYLOAD')
             finally:
                 ctx.shutdown_event.set()
                 server.shutdown()

@@ -173,6 +173,49 @@ def build_bridge_server(
                 mime = 'image/webp'
             elif path.suffix.lower() == '.svg':
                 mime = 'image/svg+xml'
+            ctype = mime or 'application/octet-stream'
+            if ctype.startswith('text/') or path.suffix.lower() in ('.js', '.mjs', '.css', '.html', '.json'):
+                ctype += '; charset=utf-8'
+
+            range_hdr = (self.headers.get('Range') or '').strip()
+            if range_hdr and range_hdr.lower().startswith('bytes=') and path.name.lower() != 'index.html':
+                file_size = path.stat().st_size
+                spec = range_hdr[6:].split(',', 1)[0].strip()
+                if '-' in spec:
+                    start_s, end_s = spec.split('-', 1)
+                    try:
+                        if start_s == '' and end_s != '':
+                            suffix = int(end_s)
+                            start = max(0, file_size - suffix)
+                            end = file_size - 1
+                        else:
+                            start = int(start_s)
+                            end = int(end_s) if end_s != '' else file_size - 1
+                    except ValueError:
+                        start, end = -1, -1
+                    if 0 <= start <= end and start < file_size:
+                        end = min(end, file_size - 1)
+                        length = end - start + 1
+                        with open(path, 'rb') as fp:
+                            fp.seek(start)
+                            chunk = fp.read(length)
+                        self.send_response(HTTPStatus.PARTIAL_CONTENT)
+                        self._cors_headers()
+                        self.send_header('Content-Type', ctype)
+                        self.send_header('Accept-Ranges', 'bytes')
+                        self.send_header('Content-Range', f'bytes {start}-{end}/{file_size}')
+                        self.send_header('Content-Length', str(len(chunk)))
+                        self.send_header('Cache-Control', 'no-cache')
+                        self.end_headers()
+                        self.wfile.write(chunk)
+                        return
+                self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                self._cors_headers()
+                self.send_header('Content-Range', f'bytes */{file_size}')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
+
             data = path.read_bytes()
             if path.name.lower() == 'index.html':
                 text = data.decode('utf-8', errors='replace')
@@ -185,10 +228,8 @@ def build_bridge_server(
                 data = text.encode('utf-8')
             self.send_response(HTTPStatus.OK)
             self._cors_headers()
-            ctype = mime or 'application/octet-stream'
-            if ctype.startswith('text/') or path.suffix.lower() in ('.js', '.mjs', '.css', '.html', '.json'):
-                ctype += '; charset=utf-8'
             self.send_header('Content-Type', ctype)
+            self.send_header('Accept-Ranges', 'bytes')
             self.send_header('Content-Length', str(len(data)))
             self.send_header('Cache-Control', 'no-cache')
             self.end_headers()
