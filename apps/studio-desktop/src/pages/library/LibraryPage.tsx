@@ -26,6 +26,7 @@ import {
   CameraIcon,
   CloseIcon,
   ConvertIcon,
+  DownloadIcon,
   FolderIcon,
   ImageIcon,
   LibraryIcon,
@@ -54,6 +55,7 @@ import { LibraryCoverBatchDialog, LibraryDeleteDialog, LibraryGroupsDialog, Libr
 import type { GroupAssignTarget } from './libraryGroupAssign';
 import { applyGroupAssignment } from './libraryGroupAssign';
 import { ModInfoDialog } from './ModInfoDialog';
+import { GbQuickImportModal } from './GbQuickImportModal';
 import { LibraryGridCard } from './LibraryGridCard';
 import { LibraryListRow } from './LibraryListRow';
 import { LibraryCharRail, LibraryToolbar } from './LibraryToolbar';
@@ -144,6 +146,7 @@ export function LibraryPage({
     items: [],
   });
   const [newGroupOpen, setNewGroupOpen] = useState(false);
+  const [gbQuickOpen, setGbQuickOpen] = useState(false);
   const [batchTrashConfirmOpen, setBatchTrashConfirmOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   useEffect(() => {
@@ -558,21 +561,33 @@ export function LibraryPage({
   );
 
   const importAction = (
-    <button
-      type="button"
-      className="lib-head-btn is-primary"
-      disabled={ctl.busy}
-      onClick={() => {
-        if (ecosystem === 'eff' || ecosystem === 'efmi') {
-          ctl.setImportOpen((v) => !v);
-        } else {
-          void ctl.handleImportEco();
-        }
-      }}
-    >
-      <PlusIcon size={13} />
-      <span>{t('library.import', '导入')}</span>
-    </button>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      <button
+        type="button"
+        className="lib-head-btn"
+        disabled={ctl.busy}
+        title="粘贴 GameBanana 网址，调用本机浏览器下载并自动填装官网图集、链接与快捷键"
+        onClick={() => setGbQuickOpen(true)}
+      >
+        <DownloadIcon size={13} />
+        <span>{t('library.gbQuickBtn', 'GB 下载')}</span>
+      </button>
+      <button
+        type="button"
+        className="lib-head-btn is-primary"
+        disabled={ctl.busy}
+        onClick={() => {
+          if (ecosystem === 'eff' || ecosystem === 'efmi') {
+            ctl.setImportOpen((v) => !v);
+          } else {
+            void ctl.handleImportEco();
+          }
+        }}
+      >
+        <PlusIcon size={13} />
+        <span>{t('library.import', '导入')}</span>
+      </button>
+    </div>
   );
 
   return (
@@ -1220,6 +1235,14 @@ export function LibraryPage({
             in_mods: ctl.keybindTarget.inActiveDir,
           }}
           onClose={() => ctl.setKeybindTarget(null)}
+        />
+      ) : null}
+
+      {gbQuickOpen ? (
+        <GbQuickImportModal
+          ecosystem={ecosystem}
+          onClose={() => setGbQuickOpen(false)}
+          onCompleted={() => void ctl.refresh(true)}
         />
       ) : null}
 

@@ -89,6 +89,11 @@ export function ModInfoDialog({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [gbSyncInput, setGbSyncInput] = useState<string>(item.info?.url ?? cachedInit?.gbUrl ?? '');
+  const [gbSyncing, setGbSyncing] = useState(false);
+  const [galleryIdx, setGalleryIdx] = useState<number>(-1);
+  const [galleryLightbox, setGalleryLightbox] = useState<string | null>(null);
+  const [showGbDesc, setShowGbDesc] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const loadDetails = (silent = false) => {
@@ -112,6 +117,9 @@ export function ModInfoDialog({
         });
         if (link === undefined && res.gbUrl) {
           setLink(res.gbUrl);
+        }
+        if (res.gbUrl) {
+          setGbSyncInput((prev) => prev || res.gbUrl);
         }
       })
       .catch((err) => setError(String(err)))
@@ -138,7 +146,74 @@ export function ModInfoDialog({
     url.trim(),
   );
   const preview = item.previewFull ?? item.preview;
-  const image = cover ?? (preview && studioFileUrl(preview.rootId, preview.relativePath));
+  const coverImage = cover ?? (preview && studioFileUrl(preview.rootId, preview.relativePath));
+  const galleryList = details?.gbGallery ?? [];
+  const activeGalleryImg =
+    galleryIdx >= 0 && galleryIdx < galleryList.length ? galleryList[galleryIdx] : null;
+  const image = activeGalleryImg
+    ? studioFileUrl(activeGalleryImg.rootId, activeGalleryImg.relativePath)
+    : coverImage;
+  const gbHotkeys = details?.gbHotkeys ?? [];
+
+  async function handleSyncFromGb(overrideInput?: string) {
+    const raw = (overrideInput ?? gbSyncInput ?? url ?? '').trim();
+    if (!raw) {
+      setError('请先粘贴 GameBanana 模组链接或 ID');
+      return;
+    }
+    setGbSyncing(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await call('library.syncFromGb', {
+        ecosystem: item.ecosystem,
+        ...(item.ecosystem === 'eff'
+          ? { folder: item.id, inMods: item.inActiveDir }
+          : { path: item.path, modId: item.id, inActiveDir: item.inActiveDir }),
+        url: raw,
+        downloadGallery: true,
+        overwriteCover: true,
+      });
+      if (res.details) {
+        setCachedDetail(detailCacheKey(item), res.details);
+        setDetails(res.details);
+        setLink(res.details.gbUrl || res.gb.url);
+        setGbSyncInput(res.details.gbUrl || res.gb.url);
+        setGalleryIdx((res.details.gbGallery?.length ?? 0) > 0 ? 0 : -1);
+      }
+      setCover(undefined);
+      onMetaChanged?.();
+      setNotice(
+        `已从 GameBanana 同步：${res.applied.galleryCount} 张官网图、${res.applied.hotkeyCount} 条快捷键与发布页链接`,
+      );
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setGbSyncing(false);
+    }
+  }
+
+  async function handlePromoteGalleryCover(relPath: string) {
+    if (item.ecosystem !== 'eff' && item.ecosystem !== 'efmi') return;
+    setBusy(true);
+    setError('');
+    try {
+      await call('library.setCoverFromGallery', {
+        ecosystem: item.ecosystem,
+        ...(item.ecosystem === 'eff'
+          ? { folder: item.id, inMods: item.inActiveDir }
+          : { path: item.path }),
+        relativePath: relPath,
+      });
+      setCover(undefined);
+      onMetaChanged?.();
+      setNotice('已将该官网预览图设为模组封面（preview.jpg）');
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const parsedTags = tagsText
     .split(/[,，\n]/)
@@ -399,25 +474,93 @@ export function ModInfoDialog({
         <div className="mod-detail-body">
           {/* Left Showcase Sidebar */}
           <aside className="mod-detail-aside">
-            <button
-              type="button"
-              className="mod-detail-cover-btn"
-              disabled={busy}
-              onClick={() => fileInput.current?.click()}
-              title={t('library.pasteCover', '点击选择图片，或直接 Ctrl+V 粘贴封面')}
-            >
-              {image ? (
-                <img src={image} alt="" className="mod-detail-cover-img" />
-              ) : (
-                <div className="mod-detail-cover-empty">
-                  <FolderIcon size={26} />
-                  <span>{t('library.noPreview', '暂无预览图')}</span>
+            <div className="mod-detail-cover-wrap">
+              <button
+                type="button"
+                className="mod-detail-cover-btn"
+                disabled={busy}
+                onClick={() => {
+                  if (image) {
+                    setGalleryLightbox(image);
+                  } else {
+                    fileInput.current?.click();
+                  }
+                }}
+                title={image ? '点击查看大图，或用下方按钮换封面' : t('library.pasteCover', '点击选择图片，或直接 Ctrl+V 粘贴封面')}
+              >
+                {image ? (
+                  <img src={image} alt="" className="mod-detail-cover-img" />
+                ) : (
+                  <div className="mod-detail-cover-empty">
+                    <FolderIcon size={26} />
+                    <span>{t('library.noPreview', '暂无预览图')}</span>
+                  </div>
+                )}
+                <span className="mod-detail-cover-hover">
+                  {image ? '点击放大预览' : t('library.chooseCover', '更换封面')}
+                </span>
+              </button>
+              {galleryList.length > 1 ? (
+                <div className="gb-cover-nav">
+                  <button
+                    type="button"
+                    aria-label="上一张"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setGalleryIdx((prev) => (prev <= 0 ? galleryList.length - 1 : prev - 1));
+                    }}
+                  >
+                    ‹
+                  </button>
+                  <span>
+                    {galleryIdx >= 0 ? `${galleryIdx + 1}/${galleryList.length}` : `封面 · ${galleryList.length}图`}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="下一张"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setGalleryIdx((prev) => (prev + 1 >= galleryList.length ? 0 : prev + 1));
+                    }}
+                  >
+                    ›
+                  </button>
                 </div>
-              )}
-              <span className="mod-detail-cover-hover">
-                {t('library.chooseCover', '更换封面')}
-              </span>
-            </button>
+              ) : null}
+            </div>
+
+            {galleryList.length > 0 ? (
+              <div className="gb-aside-gallery">
+                <div className="gb-gallery-strip is-compact">
+                  {galleryList.map((g, idx) => {
+                    const gUrl = studioFileUrl(g.rootId, g.relativePath);
+                    return (
+                      <button
+                        key={g.relativePath}
+                        type="button"
+                        className={`gb-gallery-thumb ${galleryIdx === idx ? 'is-active' : ''}`}
+                        title={g.filename}
+                        onClick={() => setGalleryIdx(idx)}
+                      >
+                        <img src={gUrl} alt="" loading="lazy" />
+                      </button>
+                    );
+                  })}
+                </div>
+                {activeGalleryImg && (item.ecosystem === 'eff' || item.ecosystem === 'efmi') ? (
+                  <button
+                    type="button"
+                    className="mod-detail-mini-btn"
+                    style={{ width: '100%' }}
+                    disabled={busy}
+                    onClick={() => void handlePromoteGalleryCover(activeGalleryImg.relativePath)}
+                  >
+                    将当前第 {galleryIdx + 1} 张设为封面
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+
             <input
               hidden
               type="file"
@@ -959,6 +1102,122 @@ export function ModInfoDialog({
                     ) : null}
                   </div>
 
+                  {/* GameBanana Sync Bar + Official Hotkeys & Source Panel */}
+                  <div className="gb-detail-panel">
+                    <div className="gb-detail-panel-head">
+                      <div>
+                        <strong>GameBanana 官网信息与快捷键</strong>
+                        {details?.gbAuthor || details?.gbVersion ? (
+                          <span className="gb-detail-panel-sub">
+                            {details?.gbAuthor ? `作者：${details.gbAuthor}` : ''}
+                            {details?.gbVersion ? ` · 版本 ${details.gbVersion}` : ''}
+                            {details?.gbSyncedAt ? ` · 同步于 ${details.gbSyncedAt.slice(0, 16)}` : ''}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="gb-detail-panel-actions">
+                        {url.trim() && valid ? (
+                          <button
+                            type="button"
+                            className="mod-detail-mini-btn"
+                            onClick={() => window.open(url.trim(), '_blank', 'noopener,noreferrer')}
+                          >
+                            打开官网 ↗
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="gb-detail-sync-row">
+                      <input
+                        type="text"
+                        className="mod-detail-input"
+                        placeholder="粘贴 GameBanana 网址或 Mod ID，一键拉取官网多图 + 网址 + 快捷键"
+                        value={gbSyncInput}
+                        disabled={gbSyncing || busy}
+                        onChange={(e) => setGbSyncInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void handleSyncFromGb();
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="lib-head-btn is-primary"
+                        disabled={gbSyncing || busy || !(gbSyncInput.trim() || url.trim())}
+                        onClick={() => void handleSyncFromGb()}
+                      >
+                        {gbSyncing ? '同步中…' : details?.gbSyncedAt ? '重新拉取 GB' : '一键拉取 GB'}
+                      </button>
+                    </div>
+
+                    {gbHotkeys.length > 0 ? (
+                      <div className="gb-detail-hotkeys">
+                        <div className="gb-detail-subhead">
+                          <span>官网发布页快捷键（{gbHotkeys.length}）</span>
+                          {details?.gbDescription ? (
+                            <button
+                              type="button"
+                              className="mod-detail-inline-link"
+                              onClick={() => setShowGbDesc((v) => !v)}
+                            >
+                              {showGbDesc ? '收起发布页原文' : '查看发布页原文'}
+                            </button>
+                          ) : null}
+                        </div>
+                        <ul className="gb-hotkeys-list">
+                          {gbHotkeys.map((hk, idx) => (
+                            <li key={`${hk.key}-${idx}`}>
+                              <kbd className="gb-hotkey-kbd">{hk.key}</kbd>
+                              <span className="gb-hotkey-act">{hk.action}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : details?.gbSyncedAt ? (
+                      <div className="gb-hotkeys-empty">
+                        <span>已关联 GameBanana，但发布页正文未识别出明确快捷键。</span>
+                        {details?.gbDescription ? (
+                          <button
+                            type="button"
+                            className="mod-detail-inline-link"
+                            style={{ marginLeft: 8 }}
+                            onClick={() => setShowGbDesc((v) => !v)}
+                          >
+                            {showGbDesc ? '收起原文' : '查看发布页原文'}
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
+
+                    {details?.switches && details.switches.length > 0 ? (
+                      <div className="gb-detail-hotkeys" style={{ marginTop: 8 }}>
+                        <div className="gb-detail-subhead">
+                          <span>本地 mod.ini 实际换装键位（{details.switches.length}）</span>
+                        </div>
+                        <ul className="gb-hotkeys-list">
+                          {details.switches.slice(0, 20).map((sw, idx) => (
+                            <li key={`${sw.section}-${idx}`}>
+                              <kbd className="gb-hotkey-kbd is-local">{sw.key || '未设'}</kbd>
+                              <span className="gb-hotkey-act">
+                                {sw.label || sw.section}
+                                {Array.isArray(sw.states) && sw.states.length > 0
+                                  ? ` (${sw.states.map(String).join(' / ')})`
+                                  : ''}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+
+                    {showGbDesc && details?.gbDescription ? (
+                      <pre className="gb-desc-pre">{details.gbDescription}</pre>
+                    ) : null}
+                  </div>
+
                   {/* Personal Note & Tags Preview */}
                   {note.trim() || parsedTags.length > 0 ? (
                     <div className="mod-detail-note-preview">
@@ -1097,6 +1356,17 @@ export function ModInfoDialog({
           </div>
         </footer>
       </div>
+      {galleryLightbox ? (
+        <div
+          className="gb-lightbox-backdrop"
+          onClick={(e) => {
+            e.stopPropagation();
+            setGalleryLightbox(null);
+          }}
+        >
+          <img src={galleryLightbox} alt="" className="gb-lightbox-img" />
+        </div>
+      ) : null}
     </div>
   );
 

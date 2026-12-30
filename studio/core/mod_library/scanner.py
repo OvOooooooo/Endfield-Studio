@@ -806,6 +806,10 @@ def scan_eff_library(
         e['origin'] = str(mrec.get('origin') or ('converted' if e.get('exported_at') else 'local'))
         e['note'] = str(mrec.get('note') or '')
         e['tags'] = list(mrec.get('tags') or [])
+        e['gb_url'] = str(mrec.get('gb_url') or '')
+        e['gb_mod_id'] = int(mrec.get('gb_mod_id') or 0)
+        e['gb_hotkey_count'] = len(mrec.get('gb_hotkeys') or []) if isinstance(mrec.get('gb_hotkeys'), list) else 0
+        e['gb_gallery_count'] = len(mrec.get('gb_gallery') or []) if isinstance(mrec.get('gb_gallery'), list) else 0
         dismissed_rev = int(mrec.get('dismissed_converter_rev') or 0)
         xp_live = _export_status_from_manifest(slim, dismissed_rev=dismissed_rev, lang=lang)
         e['export_state'] = xp_live.get('state') or 'unknown'

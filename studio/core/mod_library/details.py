@@ -342,8 +342,57 @@ def inspect_mod_details(
             gb_file_id = int(src_blk.get('gb_file_id') or 0)
         if not gb_url and src_blk.get('gb_url'):
             gb_url = str(src_blk['gb_url']).strip()
+
+    from studio.core.mod_library.gb_enricher import read_local_gb_meta
+
+    local_gb = read_local_gb_meta(resolved) if (exists and resolved.is_dir()) else {}
+    if not gb_mod_id and local_gb.get('gb_id'):
+        try:
+            gb_mod_id = int(local_gb['gb_id'])
+        except (TypeError, ValueError):
+            pass
+    if not gb_url and local_gb.get('url'):
+        gb_url = str(local_gb['url']).strip()
     if gb_mod_id and not gb_url:
         gb_url = f'https://gamebanana.com/mods/{gb_mod_id}'
+
+    gb_name = str(meta.get('gb_name') or local_gb.get('name') or '').strip()
+    gb_author = str(meta.get('gb_author') or local_gb.get('author') or '').strip()
+    gb_version = str(meta.get('gb_version') or local_gb.get('version') or '').strip()
+    gb_synced_at = str(meta.get('gb_synced_at') or local_gb.get('synced_at') or local_gb.get('downloaded_at') or '').strip()
+    gb_description = str(meta.get('gb_description') or local_gb.get('description_text') or '').strip()
+    raw_hks = meta.get('gb_hotkeys') if isinstance(meta.get('gb_hotkeys'), list) and meta.get('gb_hotkeys') else local_gb.get('hotkeys')
+    gb_hotkeys: list[dict[str, str]] = []
+    if isinstance(raw_hks, list):
+        for h in raw_hks:
+            if isinstance(h, dict) and h.get('key') and h.get('action'):
+                gb_hotkeys.append({
+                    'key': str(h['key']),
+                    'action': str(h['action']),
+                    'raw': str(h.get('raw') or ''),
+                })
+
+    gb_gallery: list[dict[str, str]] = []
+    if exists and resolved.is_dir():
+        rel_list = list(local_gb.get('gallery_files') or meta.get('gb_gallery') or [])
+        if rel_list:
+            root_id = None
+            roots = getattr(ctx, 'roots', None)
+            if roots is not None:
+                root_id, changed = roots.register_dynamic_ex('mod-meta', resolved)
+                if changed and hasattr(ctx, 'emit_roots'):
+                    ctx.emit_roots()
+            for rel in rel_list:
+                rel_norm = str(rel).replace('\\', '/').lstrip('/')
+                full_img = (resolved / rel_norm)
+                if not full_img.is_file():
+                    continue
+                if root_id:
+                    gb_gallery.append({
+                        'rootId': root_id,
+                        'relativePath': rel_norm,
+                        'filename': full_img.name,
+                    })
 
     origin = str(
         meta.get('origin')
@@ -367,6 +416,13 @@ def inspect_mod_details(
         'gbUrl': gb_url,
         'gbModId': gb_mod_id,
         'gbFileId': gb_file_id,
+        'gbName': gb_name,
+        'gbAuthor': gb_author,
+        'gbVersion': gb_version,
+        'gbSyncedAt': gb_synced_at,
+        'gbHotkeys': gb_hotkeys,
+        'gbDescription': gb_description,
+        'gbGallery': gb_gallery,
         'currentStudioVersion': APP_VERSION,
         'currentConverterRev': CURRENT_CONVERTER_REV,
     }

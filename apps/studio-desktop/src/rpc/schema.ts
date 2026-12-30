@@ -196,6 +196,10 @@ export interface EffModEntry {
   origin?: string;
   note?: string;
   tags?: string[];
+  gb_url?: string;
+  gb_mod_id?: number;
+  gb_hotkey_count?: number;
+  gb_gallery_count?: number;
   converter_rev?: number;
   missed_milestones_count?: number;
   source_status?: string;
@@ -225,6 +229,89 @@ export interface EfmiSourceResolution {
   canOneClickReconvert: boolean;
 }
 
+export interface GbHotkeyItem {
+  key: string;
+  action: string;
+  raw?: string;
+}
+
+export interface GbGalleryImage {
+  rootId: string;
+  relativePath: string;
+  filename: string;
+}
+
+export interface GbParsedFileItem {
+  id: number;
+  file: string;
+  downloadUrl: string;
+  size: number;
+  version: string;
+  description: string;
+  dateAdded: number;
+  downloads: number;
+  md5: string;
+  archived: boolean;
+  avResult: string;
+}
+
+export interface GbDownloaderOption {
+  id: 'browser' | 'idm' | 'builtin' | string;
+  name: string;
+  path: string;
+}
+
+export interface GbParsedModDetail {
+  id: number;
+  name: string;
+  url: string;
+  author: string;
+  authorUrl: string;
+  version: string;
+  gameId: number;
+  gameName: string;
+  category: string;
+  subCategory: string;
+  dateAdded: number;
+  dateModified: number;
+  nsfw: boolean;
+  likes: number;
+  views: number;
+  coverUrl: string;
+  screenshots: Array<{ url: string; thumb: string; caption?: string }>;
+  hotkeys: GbHotkeyItem[];
+  descriptionText: string;
+  files: GbParsedFileItem[];
+  downloaders: GbDownloaderOption[];
+  defaultDownloadDir: string;
+}
+
+export interface GbBrowserJob {
+  id: string;
+  status: 'starting' | 'waiting_browser' | 'downloading' | 'deploying' | 'enriching' | 'done' | 'error' | 'cancelled';
+  stage: string;
+  downloader: string;
+  targetEcosystem: string;
+  watchDir: string;
+  modId: number;
+  modName: string;
+  gbUrl: string;
+  file: string;
+  fileId: number;
+  expectedSize: number;
+  bytes: number;
+  localArchivePath: string;
+  deployState: string;
+  importedPaths: string[];
+  queuedIds: string[];
+  galleryCount: number;
+  hotkeyCount: number;
+  message: string;
+  error: string;
+  createdAt: number;
+  finishedAt: number;
+}
+
 export interface ModDetailsResult {
   ecosystem: EcosystemId;
   id: string;
@@ -242,6 +329,13 @@ export interface ModDetailsResult {
   gbUrl: string;
   gbModId: number;
   gbFileId: number;
+  gbName?: string;
+  gbAuthor?: string;
+  gbVersion?: string;
+  gbSyncedAt?: string;
+  gbHotkeys?: GbHotkeyItem[];
+  gbDescription?: string;
+  gbGallery?: GbGalleryImage[];
   currentStudioVersion: string;
   currentConverterRev: number;
   // EFF-specific
@@ -2535,6 +2629,55 @@ export interface RpcMethodMap {
   'gb.download.cancel': RpcEndpoint<{ id: string }, { ok?: boolean }>;
   'gb.download.remove': RpcEndpoint<{ id: string }, { ok?: boolean }>;
   'gb.download.clear': RpcEndpoint<void, { ok?: boolean }>;
+  'gb.parseAndFetch': RpcEndpoint<{ url?: string; id?: number | string }, GbParsedModDetail>;
+  'gb.browserDownload.start': RpcEndpoint<
+    {
+      mod: Partial<GbParsedModDetail> & { id: number; name?: string; url?: string };
+      file: Partial<GbParsedFileItem> & { file: string; downloadUrl: string };
+      targetEcosystem?: string;
+      downloader?: string;
+      watchDir?: string;
+      downloadGallery?: boolean;
+      overwriteCover?: boolean;
+    },
+    { job: GbBrowserJob }
+  >;
+  'gb.browserDownload.list': RpcEndpoint<
+    void,
+    { jobs: GbBrowserJob[]; downloaders: GbDownloaderOption[]; defaultDownloadDir: string }
+  >;
+  'gb.browserDownload.status': RpcEndpoint<{ id: string }, { job: GbBrowserJob }>;
+  'gb.browserDownload.cancel': RpcEndpoint<{ id: string }, { cancelled: boolean }>;
+  'gb.browserDownload.attachFile': RpcEndpoint<{ id: string; path: string }, { job: GbBrowserJob }>;
+  'library.syncFromGb': RpcEndpoint<
+    {
+      ecosystem: EcosystemId;
+      folder?: string;
+      inMods?: boolean;
+      path?: string;
+      modId?: string;
+      inActiveDir?: boolean;
+      url: string;
+      downloadGallery?: boolean;
+      overwriteCover?: boolean;
+    },
+    {
+      applied: { galleryCount: number; hotkeyCount: number; coverWritten: boolean; syncedAt: string };
+      gb: { id: number; name: string; url: string; author: string; version: string };
+      details: ModDetailsResult;
+      scan?: unknown;
+    }
+  >;
+  'library.setCoverFromGallery': RpcEndpoint<
+    {
+      ecosystem: EcosystemId;
+      folder?: string;
+      inMods?: boolean;
+      path?: string;
+      relativePath: string;
+    },
+    { ok: boolean; scan?: unknown }
+  >;
 
   // Visual Workshop (EFF Format 3 Editor)
   'workshop.inspect': RpcEndpoint<{ packageDir: string }, Record<string, unknown>>;

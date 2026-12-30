@@ -31,6 +31,10 @@ export interface LibraryItem {
   origin?: string;
   note?: string;
   tags?: string[];
+  gbUrl?: string;
+  gbModId?: number;
+  gbHotkeyCount?: number;
+  gbGalleryCount?: number;
   canReconvert?: boolean;
   missedMilestonesCount?: number;
   sourceStatus?: string;
@@ -123,6 +127,10 @@ export function normalizeEffEntry(entry: EffModEntry): LibraryItem {
     origin: typeof entry.origin === 'string' ? entry.origin : '',
     note: typeof entry.note === 'string' ? entry.note : '',
     tags: Array.isArray(entry.tags) ? entry.tags : [],
+    gbUrl: typeof entry.gb_url === 'string' ? entry.gb_url : '',
+    gbModId: typeof entry.gb_mod_id === 'number' ? entry.gb_mod_id : 0,
+    gbHotkeyCount: typeof entry.gb_hotkey_count === 'number' ? entry.gb_hotkey_count : 0,
+    gbGalleryCount: typeof entry.gb_gallery_count === 'number' ? entry.gb_gallery_count : 0,
     canReconvert: Boolean(entry.can_reconvert),
     missedMilestonesCount: typeof entry.missed_milestones_count === 'number' ? entry.missed_milestones_count : 0,
     sourceStatus: typeof entry.source_status === 'string' ? entry.source_status : '',

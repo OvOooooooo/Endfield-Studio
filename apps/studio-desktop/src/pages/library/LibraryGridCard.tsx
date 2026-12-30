@@ -181,6 +181,20 @@ export const LibraryGridCard = memo(function LibraryGridCard({
           {!shortDate && item.ecosystem === 'eff' && !item.enabled && item.inActiveDir ? (
             <span>· {t('library.inMods', '已安装')}</span>
           ) : null}
+          {item.gbUrl || item.info?.url ? (
+            <button
+              type="button"
+              className="lib-gb-chip"
+              title={item.gbUrl || item.info?.url}
+              onClick={(e) => {
+                e.stopPropagation();
+                window.open((item.gbUrl || item.info?.url || '').trim(), '_blank', 'noopener,noreferrer');
+              }}
+            >
+              GB{(item.gbGalleryCount ?? 0) > 1 ? `·${item.gbGalleryCount}图` : ''}
+              {(item.gbHotkeyCount ?? 0) > 0 ? `·${item.gbHotkeyCount}键` : ''}
+            </button>
+          ) : null}
         </div>
 
         <div className="lib-card-actions" onClick={(e) => e.stopPropagation()}>

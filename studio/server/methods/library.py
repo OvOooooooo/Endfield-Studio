@@ -1656,6 +1656,115 @@ def register(registry: dict) -> None:
         res = remove_archived_source(ctx.data_root, str(params['archiveId']))
         return {**res, 'summary': source_archive_summary(ctx.data_root, ctx.settings())}
 
+    def library_sync_from_gb(ctx: ServerContext, params):
+        """Fetch GameBanana cover, official gallery, URL, and EN/CN hotkeys onto an existing mod."""
+        if not isinstance(params, dict):
+            raise invalid_params('library.syncFromGb expects an object')
+        raw_url = str(params.get('url') or params.get('gbUrl') or params.get('modId') or '').strip()
+        if not raw_url:
+            raise invalid_params('library.syncFromGb requires "url" or "modId"')
+        eco = str(params.get('ecosystem') or 'eff').strip().lower()
+        if eco not in ('eff', 'efmi', 'bem'):
+            raise invalid_params(f'unsupported ecosystem: {eco}')
+        download_gallery = bool(params.get('downloadGallery', True))
+        overwrite_cover = bool(params.get('overwriteCover', True))
+
+        plugin = None
+        if eco == 'eff':
+            plugin, target_path = _folder_path(ctx, params, must_exist=False, check_ignored=False)
+            mod_id = str(params.get('folder') or target_path.name)
+            in_mods = bool(params.get('inMods', True))
+        else:
+            raw_path = str(params.get('path') or '').strip()
+            if not raw_path:
+                raise invalid_params('library.syncFromGb requires "path" for EFMI/BEM')
+            target_path = Path(raw_path)
+            mod_id = str(params.get('modId') or target_path.name)
+            in_mods = bool(params.get('inActiveDir', True))
+
+        from studio.core.mod_library.details import inspect_mod_details
+        from studio.core.mod_library.gb_enricher import (
+            apply_gb_metadata_to_mod,
+            fetch_gb_mod_package_info,
+        )
+
+        try:
+            gb_info = fetch_gb_mod_package_info(raw_url)
+            applied = apply_gb_metadata_to_mod(
+                ctx.data_root,
+                eco,
+                target_path,
+                gb_info,
+                mod_id=mod_id,
+                download_gallery=download_gallery,
+                overwrite_cover=overwrite_cover,
+            )
+        except (ValueError, RuntimeError) as exc:
+            raise invalid_params(str(exc)) from exc
+
+        if eco == 'eff':
+            snap = _changed(ctx)
+        elif eco == 'efmi':
+            snap = _efmi_scan_changed(ctx)
+        else:
+            from studio.ecosystems.registry import get_adapter
+            snap = get_adapter('bem').scan_mods(ctx, force=True)
+            ctx.notify('ecosystem.mods.changed', {'ecosystem': 'bem', 'scan': snap})
+
+        details = inspect_mod_details(
+            ctx,
+            ecosystem=eco,
+            mod_path=target_path,
+            mod_id=mod_id,
+            in_mods=in_mods,
+            plugin_dir=plugin,
+        )
+        return {
+            'applied': applied,
+            'gb': {
+                'id': gb_info['id'],
+                'name': gb_info['name'],
+                'url': gb_info['url'],
+                'author': gb_info['author'],
+                'version': gb_info['version'],
+            },
+            'details': details,
+            'scan': snap,
+        }
+
+    def library_set_cover_from_gallery(ctx: ServerContext, params):
+        """Promote a downloaded GameBanana gallery image to the mod's preview.jpg cover."""
+        if not isinstance(params, dict):
+            raise invalid_params('library.setCoverFromGallery expects an object')
+        rel = str(params.get('relativePath') or '').strip().replace('\\', '/').lstrip('/')
+        if not rel:
+            raise invalid_params('library.setCoverFromGallery requires "relativePath"')
+        eco = str(params.get('ecosystem') or 'eff').strip().lower()
+        if eco not in ('eff', 'efmi'):
+            raise invalid_params(f'unsupported ecosystem for cover promotion: {eco}')
+        if eco == 'eff':
+            _, target_path = _folder_path(ctx, params, must_exist=True, check_ignored=False)
+        else:
+            raw_path = str(params.get('path') or '').strip()
+            if not raw_path:
+                raise invalid_params('library.setCoverFromGallery requires "path"')
+            target_path = Path(raw_path).resolve()
+        src = (target_path / rel).resolve()
+        try:
+            src.relative_to(target_path.resolve())
+        except ValueError as exc:
+            raise invalid_params('relativePath escapes mod directory') from exc
+        if not src.is_file():
+            raise invalid_params(f'gallery image not found: {rel}')
+        import shutil
+
+        shutil.copy2(src, target_path / 'preview.jpg')
+        if eco == 'eff':
+            snap = _changed(ctx)
+        else:
+            snap = _efmi_scan_changed(ctx)
+        return {'ok': True, 'scan': snap}
+
     registry['library.scan'] = library_scan
     registry['library.activate'] = library_activate
     registry['library.deactivate'] = library_deactivate
@@ -1682,8 +1791,24 @@ def register(registry: dict) -> None:
     registry['library.groups.save'] = library_groups_save
     registry['library.modDetails'] = library_mod_details
     registry['library.updateModMeta'] = library_update_mod_meta
+    registry['library.syncFromGb'] = library_sync_from_gb
+    registry['library.setCoverFromGallery'] = library_set_cover_from_gallery
     registry['library.batchAction'] = library_batch_action
     registry['library.reconvert'] = library_reconvert
     registry['library.sourceArchive.summary'] = library_source_archive_summary
     registry['library.sourceArchive.clear'] = library_source_archive_clear
     registry['library.sourceArchive.remove'] = library_source_archive_remove
+
+
+def refresh_library_snapshot(ctx: ServerContext, ecosystem: str) -> None:
+    """Broadcast a fresh library snapshot after background imports/enrichment."""
+    eco = str(ecosystem or 'eff').strip().lower()
+    if eco == 'eff':
+        _changed(ctx)
+    elif eco == 'efmi':
+        _efmi_scan_changed(ctx)
+    elif eco == 'bem':
+        from studio.ecosystems.registry import get_adapter
+
+        snap = get_adapter('bem').scan_mods(ctx, force=True)
+        ctx.notify('ecosystem.mods.changed', {'ecosystem': 'bem', 'scan': snap})

@@ -55,22 +55,49 @@ const anyNotificationHandlers = new Set<(method: string, params: unknown) => voi
 let nextId = 1;
 let initialized: Promise<void> | null = null;
 
+let sseSource: EventSource | null = null;
+
+function isTauriRuntime(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+function isWebBridgeRuntime(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    !('__TAURI_INTERNALS__' in window) &&
+    Boolean((window as unknown as { __STUDIO_WEB_BRIDGE__?: boolean }).__STUDIO_WEB_BRIDGE__)
+  );
+}
+
 export function initRpc(): Promise<void> {
   if (!initialized) {
     initialized = (async () => {
-      if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) {
+      if (typeof window === 'undefined') {
         return;
       }
-      await listen<RpcMessage>('studio-rpc', (event) => {
-        handleMessage(event.payload);
-      });
-      await listen('studio-backend-exit', () => {
-        const err = new Error('backend process exited unexpectedly');
-        for (const [id, entry] of pending.entries()) {
-          pending.delete(id);
-          entry.reject(err);
-        }
-      });
+      if (isTauriRuntime()) {
+        await listen<RpcMessage>('studio-rpc', (event) => {
+          handleMessage(event.payload);
+        });
+        await listen('studio-backend-exit', () => {
+          const err = new Error('backend process exited unexpectedly');
+          for (const [id, entry] of pending.entries()) {
+            pending.delete(id);
+            entry.reject(err);
+          }
+        });
+        return;
+      }
+      if (isWebBridgeRuntime() && typeof EventSource !== 'undefined' && !sseSource) {
+        sseSource = new EventSource('/api/events');
+        sseSource.onmessage = (ev) => {
+          try {
+            handleMessage(JSON.parse(ev.data) as RpcMessage);
+          } catch {
+            // ignore malformed event frames
+          }
+        };
+      }
     })();
   }
   return initialized;
@@ -135,8 +162,25 @@ export async function call<M extends RpcMethodName>(
 export async function call<T = unknown>(method: string, params?: unknown): Promise<T>;
 
 export async function call<T = unknown>(method: string, params?: unknown): Promise<T> {
-  if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) {
-    throw new Error('backend unavailable outside Tauri host');
+  if (typeof window === 'undefined') {
+    throw new Error('backend unavailable in non-browser environment');
+  }
+  if (!isTauriRuntime()) {
+    if (!isWebBridgeRuntime()) {
+      throw new Error('backend unavailable outside Tauri host');
+    }
+    await initRpc();
+    const id = nextId++;
+    const res = await fetch('/api/rpc', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id, method, params: params ?? {} }),
+    });
+    const payload = (await res.json()) as RpcMessage;
+    if (payload.error) {
+      throw new RpcError(payload.error);
+    }
+    return payload.result as T;
   }
   const hostPicker = HOST_PICKERS[method];
   if (NATIVE_PICKERS && hostPicker) {

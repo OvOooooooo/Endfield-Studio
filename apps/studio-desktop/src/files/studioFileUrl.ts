@@ -14,12 +14,23 @@
 const WINDOWS_WEBVIEW =
   typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
 
+function isWebBridgeRuntime(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    !('__TAURI_INTERNALS__' in window) &&
+    Boolean((window as unknown as { __STUDIO_WEB_BRIDGE__?: boolean }).__STUDIO_WEB_BRIDGE__)
+  );
+}
+
 export function studioFileUrl(rootId: string, relativePath: string): string {
   const segments = relativePath
     .split(/[\\/]+/)
     .filter((segment) => segment.length > 0)
     .map(encodeURIComponent)
     .join('/');
+  if (isWebBridgeRuntime()) {
+    return `/studiofs/${encodeURIComponent(rootId)}/${segments}`;
+  }
   const origin = WINDOWS_WEBVIEW ? 'http://studiofs.localhost' : 'studiofs://localhost';
   return `${origin}/${encodeURIComponent(rootId)}/${segments}`;
 }

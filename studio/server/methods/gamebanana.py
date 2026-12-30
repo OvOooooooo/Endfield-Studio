@@ -502,15 +502,110 @@ def register(registry: dict) -> None:
 
         return {'cleared': get_manager(ctx).clear_finished()}
 
+    def gb_parse_and_fetch(ctx: ServerContext, params):
+        args = params if isinstance(params, dict) else {}
+        raw = str(args.get('url') or args.get('id') or '').strip()
+        if not raw:
+            raise invalid_params('gb.parseAndFetch requires "url" or "id"')
+        from studio.core.mod_library.gb_enricher import (
+            detect_local_downloaders,
+            fetch_gb_mod_package_info,
+            get_default_browser_download_dir,
+        )
+
+        try:
+            detail = fetch_gb_mod_package_info(raw)
+        except (ValueError, RuntimeError) as exc:
+            raise invalid_params(str(exc)) from exc
+        detail['downloaders'] = detect_local_downloaders()
+        detail['defaultDownloadDir'] = str(get_default_browser_download_dir())
+        return detail
+
+    def gb_browser_download_start(ctx: ServerContext, params):
+        args = params if isinstance(params, dict) else {}
+        mod_info = args.get('mod')
+        file_item = args.get('file')
+        if not isinstance(mod_info, dict) or not isinstance(file_item, dict):
+            raise invalid_params('gb.browserDownload.start requires "mod" and "file" objects')
+        from studio.core.mod_library.gb_enricher import get_browser_import_manager
+
+        try:
+            job = get_browser_import_manager(ctx).start(
+                gb_info=mod_info,
+                file_item=file_item,
+                target_ecosystem=str(args.get('targetEcosystem') or 'eff'),
+                downloader=str(args.get('downloader') or 'browser'),
+                watch_dir=str(args.get('watchDir') or ''),
+                download_gallery=bool(args.get('downloadGallery', True)),
+                overwrite_cover=bool(args.get('overwriteCover', False)),
+            )
+        except (ValueError, RuntimeError) as exc:
+            raise invalid_params(str(exc)) from exc
+        return {'job': job}
+
+    def gb_browser_download_list(ctx: ServerContext, params):
+        from studio.core.mod_library.gb_enricher import (
+            detect_local_downloaders,
+            get_browser_import_manager,
+            get_default_browser_download_dir,
+        )
+
+        return {
+            'jobs': get_browser_import_manager(ctx).list_jobs(),
+            'downloaders': detect_local_downloaders(),
+            'defaultDownloadDir': str(get_default_browser_download_dir()),
+        }
+
+    def gb_browser_download_status(ctx: ServerContext, params):
+        args = params if isinstance(params, dict) else {}
+        job_id = str(args.get('id') or '').strip()
+        if not job_id:
+            raise invalid_params('gb.browserDownload.status requires "id"')
+        from studio.core.mod_library.gb_enricher import get_browser_import_manager
+
+        job = get_browser_import_manager(ctx).get_job(job_id)
+        if job is None:
+            raise invalid_params(f'job not found: {job_id}')
+        return {'job': job}
+
+    def gb_browser_download_cancel(ctx: ServerContext, params):
+        args = params if isinstance(params, dict) else {}
+        job_id = str(args.get('id') or '').strip()
+        if not job_id:
+            raise invalid_params('gb.browserDownload.cancel requires "id"')
+        from studio.core.mod_library.gb_enricher import get_browser_import_manager
+
+        return {'cancelled': get_browser_import_manager(ctx).cancel(job_id)}
+
+    def gb_browser_download_attach(ctx: ServerContext, params):
+        args = params if isinstance(params, dict) else {}
+        job_id = str(args.get('id') or '').strip()
+        file_path = str(args.get('path') or '').strip()
+        if not job_id or not file_path:
+            raise invalid_params('gb.browserDownload.attachFile requires "id" and "path"')
+        from studio.core.mod_library.gb_enricher import get_browser_import_manager
+
+        try:
+            job = get_browser_import_manager(ctx).attach_local_file(job_id, file_path)
+        except ValueError as exc:
+            raise invalid_params(str(exc)) from exc
+        return {'job': job}
+
     registry['gb.categories'] = gb_categories
     registry['gb.feed'] = gb_feed
     registry['gb.detail'] = gb_detail
     registry['gb.posts'] = gb_posts
     registry['gb.postReplies'] = gb_post_replies
     registry['gb.updates'] = gb_updates
+    registry['gb.parseAndFetch'] = gb_parse_and_fetch
     registry['gb.download.start'] = gb_download_start
     registry['gb.download.redeploy'] = gb_download_redeploy
     registry['gb.download.list'] = gb_download_list
     registry['gb.download.cancel'] = gb_download_cancel
     registry['gb.download.remove'] = gb_download_remove
     registry['gb.download.clear'] = gb_download_clear
+    registry['gb.browserDownload.start'] = gb_browser_download_start
+    registry['gb.browserDownload.list'] = gb_browser_download_list
+    registry['gb.browserDownload.status'] = gb_browser_download_status
+    registry['gb.browserDownload.cancel'] = gb_browser_download_cancel
+    registry['gb.browserDownload.attachFile'] = gb_browser_download_attach

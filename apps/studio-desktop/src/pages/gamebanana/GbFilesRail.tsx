@@ -1,6 +1,8 @@
 /** Pinned right rail of GameBanana detail: submitter metadata card and file download/deploy cards. */
+import { useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import { call } from '../../rpc/client';
 import {
   Button,
   makeStyles,
@@ -155,6 +157,7 @@ function GbFileCard({
 }) {
   const styles = useStyles();
   const { t } = useTranslation();
+  const [browserMsg, setBrowserMsg] = useState('');
   const activeEcosystem = useAppStore((s) => s.activeEcosystem);
   const records = useDownloadStore((s) => s.records);
   const rec = recordForFile(records, modId, file.id, file.file);
@@ -188,6 +191,37 @@ function GbFileCard({
       fileId: file.id,
       targetEcosystem: target,
     });
+
+  const triggerBrowserDownload = async (target: DeployTarget) => {
+    setBrowserMsg('正在解析快捷键并唤起本机浏览器下载…');
+    try {
+      const parsed = await call('gb.parseAndFetch', { id: modId });
+      const matchedFile = parsed.files.find((x) => x.id === file.id) ?? {
+        id: file.id,
+        file: file.file,
+        downloadUrl: file.downloadUrl,
+        size: file.size,
+        version: file.version,
+        description: file.description,
+        dateAdded: file.dateAdded,
+        downloads: file.downloads,
+        md5: file.md5,
+        archived: file.archived,
+        avResult: file.avResult,
+      };
+      const res = await call('gb.browserDownload.start', {
+        mod: parsed,
+        file: matchedFile,
+        targetEcosystem: target,
+        downloader: 'browser',
+        downloadGallery: true,
+        overwriteCover: true,
+      });
+      setBrowserMsg(res.job?.message || '已唤起本机浏览器，下载完成后将自动导入并填装图集与快捷键');
+    } catch (err) {
+      setBrowserMsg(`失败：${String(err)}`);
+    }
+  };
 
   const targetLabel = (target: DeployTarget) => {
     if (target === 'efmi') {
@@ -272,6 +306,9 @@ function GbFileCard({
           </MenuTrigger>
           <MenuPopover>
             <MenuList>
+              <MenuItem onClick={() => void triggerBrowserDownload(defaultTarget)}>
+                {t('gb.browserDownloadAndFill', '本机浏览器下载并自动填装（图集/网址/快捷键）')}
+              </MenuItem>
               <MenuItem onClick={() => triggerDeploy('eff')}>
                 {t('gb.deployToEff', '部署到 EFF')}
               </MenuItem>
@@ -292,6 +329,11 @@ function GbFileCard({
           </MenuPopover>
         </Menu>
       )}
+      {browserMsg ? (
+        <Text size={100} style={{ color: 'var(--studio-accent)' }}>
+          {browserMsg}
+        </Text>
+      ) : null}
       {doneNotice ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <Text

@@ -224,6 +224,42 @@ def update_mod_meta(
                     rec['gb_mod_id'] = int(m.group(1))
             else:
                 rec.pop('gb_url', None)
+        if 'gb_mod_id' in patch or 'gbModId' in patch:
+            try:
+                mid = int(patch.get('gb_mod_id', patch.get('gbModId')) or 0)
+                if mid > 0:
+                    rec['gb_mod_id'] = mid
+            except (TypeError, ValueError):
+                pass
+        for py_key, js_key, max_len in (
+            ('gb_name', 'gbName', 240),
+            ('gb_author', 'gbAuthor', 120),
+            ('gb_version', 'gbVersion', 64),
+            ('gb_synced_at', 'gbSyncedAt', 40),
+            ('gb_description', 'gbDescription', 24000),
+        ):
+            if py_key in patch or js_key in patch:
+                val = str(patch.get(py_key, patch.get(js_key)) or '').strip()[:max_len]
+                if val:
+                    rec[py_key] = val
+                else:
+                    rec.pop(py_key, None)
+        if 'gb_hotkeys' in patch or 'gbHotkeys' in patch:
+            raw_hks = patch.get('gb_hotkeys', patch.get('gbHotkeys'))
+            if isinstance(raw_hks, list):
+                cleaned_hks: list[dict[str, str]] = []
+                for h in raw_hks[:120]:
+                    if not isinstance(h, dict):
+                        continue
+                    k = str(h.get('key') or '').strip()[:48]
+                    a = str(h.get('action') or '').strip()[:220]
+                    if k and a:
+                        cleaned_hks.append({'key': k, 'action': a, 'raw': str(h.get('raw') or '')[:240]})
+                rec['gb_hotkeys'] = cleaned_hks
+        if 'gb_gallery' in patch or 'gbGallery' in patch:
+            raw_gal = patch.get('gb_gallery', patch.get('gbGallery'))
+            if isinstance(raw_gal, list):
+                rec['gb_gallery'] = [str(x).strip() for x in raw_gal[:24] if str(x).strip()]
         if 'imported_at' in patch:
             ts = parse_timestamp(patch['imported_at'])
             if ts > 0:
