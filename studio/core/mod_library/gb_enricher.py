@@ -56,7 +56,10 @@ _NAMED_KEY = (
     r'Tab|Space|Enter|Return|Esc|Escape|Backspace|Caps\s?Lock|'
     r'Numpad\s?\d|Numpad\s?(?:Add|Sub|Mul|Div|Decimal|\+|-|\*|/|\.)|'
     r'F(?:1[0-2]|[1-9])|'
-    r'Arrow\s?(?:Up|Down|Left|Right)|Up|Down|Left|Right|'
+    r'(?:Up|Down|Left|Right)\s+Arrow(?:\s+Key)?|'
+    r'Arrow\s?(?:Up|Down|Left|Right)(?:\s+Key)?|'
+    r'(?:Left|Right)\s+Bracket|Backquote|Tilde|Comma|Period|Slash|Semicolon|Quote|'
+    r'Up|Down|Left|Right|'
     r'Left\s?Mouse\s?Click|Right\s?Mouse\s?Click|Middle\s?Click|'
     r'Left\s?Click|Right\s?Click|Click|'
     r'Scroll(?:\s?Wheel)?|Wheel'
@@ -75,6 +78,10 @@ _PRESS_EN_RE = re.compile(
 )
 _BY_PRESSING_EN_RE = re.compile(
     rf'(?i)\b(?P<act>(?:open|toggle|show|hide|bring up|reload|cycle|switch|enable)[^.,;\n]{{2,60}}?)\s+by\s+pressing\s+(?P<k>{_KEY_EXPR}|{_MOD})(?:\s+while\s+[^.,;\n]{{2,60}})?'
+)
+# 1e. "<action> with/using/via <named_key_or_combo>" e.g. "mask toggle with down arrow", "topless/bottomless with down arrow"
+_WITH_KEY_EN_RE = re.compile(
+    rf'(?i)^(?:[-*•·]\s*)?(?P<act>[^.!?\n]{{2,90}}?)\s+(?:with|using|via)\s+(?:the\s+)?(?P<k>{_KEY_COMBO})(?:\s+key)?\s*[.!]?$'
 )
 _AND_KEY_EN_RE = re.compile(
     rf'(?i)\band\s+(?P<ku>{_KEY_EXPR})\s+to\s+(?P<act>[^.!?\n]{{2,100}}?)'
@@ -178,7 +185,8 @@ def _is_plausible_key(k: str, in_section: bool) -> bool:
         tok in low
         for tok in (
             'ctrl', 'alt', 'shift', 'win', 'insert', 'home', 'end', 'page',
-            'pgup', 'pgdn', 'numpad', 'mouse', 'click', 'tab', 'esc', 'space', 'enter',
+            'pgup', 'pgdn', 'numpad', 'mouse', 'click', 'tab', 'esc', 'space',
+            'enter', 'arrow', 'bracket', 'tilde', 'backquote',
         )
     ):
         return True
@@ -280,6 +288,12 @@ def extract_gb_hotkeys(raw_html: str) -> dict[str, Any]:
 
         for mb in _BY_PRESSING_EN_RE.finditer(line):
             add(mb.group('k'), mb.group('act'), line, strict_single=False)
+
+        if not matched_line:
+            mw = _WITH_KEY_EN_RE.match(line)
+            if mw:
+                add(mw.group('k'), mw.group('act'), line, strict_single=False)
+                matched_line = True
 
         for mc in _PRESS_CN_RE.finditer(line):
             key = mc.group('kq') or mc.group('ku') or ''

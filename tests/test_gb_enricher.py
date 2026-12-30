@@ -37,6 +37,8 @@ class TestGbEnricher(unittest.TestCase):
           <li>Shoes - . (toggle shoes)</li>
           <li>Ctrl + M = Toggle Mask</li>
         </ul>
+        <p>mask toggle with down arrow</p>
+        <p>topless/bottomless with down arrow</p>
         """
         res = extract_gb_hotkeys(html)
         keys = {h['key'].lower() for h in res['hotkeys']}
@@ -45,6 +47,9 @@ class TestGbEnricher(unittest.TestCase):
         self.assertIn('alt+k', keys)
         self.assertIn('.', keys)
         self.assertIn('ctrl+m', keys)
+        self.assertIn('down arrow', keys)
+        down_actions = [h['action'] for h in res['hotkeys'] if h['key'].lower() == 'down arrow']
+        self.assertEqual(len(down_actions), 2)
 
     def test_match_downloaded_candidate_handles_browser_duplicate_and_ignores_crdownload(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

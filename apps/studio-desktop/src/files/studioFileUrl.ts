@@ -29,7 +29,7 @@ export function studioFileUrl(rootId: string, relativePath: string): string {
     .map(encodeURIComponent)
     .join('/');
   if (isWebBridgeRuntime()) {
-    return `/studiofs/${encodeURIComponent(rootId)}/${segments}`;
+    return `${window.location.origin}/studiofs/${encodeURIComponent(rootId)}/${segments}`;
   }
   const origin = WINDOWS_WEBVIEW ? 'http://studiofs.localhost' : 'studiofs://localhost';
   return `${origin}/${encodeURIComponent(rootId)}/${segments}`;
